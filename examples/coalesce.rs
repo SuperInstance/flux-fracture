@@ -44,7 +44,11 @@ fn main() {
 
     // Verify correctness
     let (ok, msg) = coalescer.verify_coalescence(&block_masks, &block_indices, monolithic);
-    println!("\nVerification: {} — {}", if ok { "✓ PASS" } else { "✗ FAIL" }, msg);
+    println!(
+        "\nVerification: {} — {}",
+        if ok { "✓ PASS" } else { "✗ FAIL" },
+        msg
+    );
 
     // Also demonstrate array coalescence
     println!("\n--- Array coalescence ---");

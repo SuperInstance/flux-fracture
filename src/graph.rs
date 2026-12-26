@@ -33,15 +33,21 @@ pub struct DependencyGraph {
 
 impl DependencyGraph {
     /// Build from a flat adjacency matrix (row-major, `n_constraints × n_dimensions`).
-    pub fn from_adjacency(
-        adj: Vec<u8>,
-        n_constraints: usize,
-        n_dimensions: usize,
-    ) -> Self {
-        assert_eq!(adj.len(), n_constraints * n_dimensions, "adjacency size mismatch");
+    pub fn from_adjacency(adj: Vec<u8>, n_constraints: usize, n_dimensions: usize) -> Self {
+        assert_eq!(
+            adj.len(),
+            n_constraints * n_dimensions,
+            "adjacency size mismatch"
+        );
         let constraint_names = (0..n_constraints).map(|i| format!("c{i}")).collect();
         let dimension_names = (0..n_dimensions).map(|j| format!("d{j}")).collect();
-        Self { adj, n_constraints, n_dimensions, constraint_names, dimension_names }
+        Self {
+            adj,
+            n_constraints,
+            n_dimensions,
+            constraint_names,
+            dimension_names,
+        }
     }
 
     /// Build from per-constraint dimension masks.
@@ -49,7 +55,11 @@ impl DependencyGraph {
     /// `masks[i]` contains the dimension indices that constraint `i` involves.
     pub fn from_masks(masks: &[&[usize]]) -> Self {
         let n_c = masks.len();
-        let n_d = masks.iter().flat_map(|m| m.iter().copied()).max().map_or(0, |m| m + 1);
+        let n_d = masks
+            .iter()
+            .flat_map(|m| m.iter().copied())
+            .max()
+            .map_or(0, |m| m + 1);
         let mut adj = vec![0u8; n_c * n_d];
         for (i, m) in masks.iter().enumerate() {
             for &d in *m {
@@ -58,7 +68,13 @@ impl DependencyGraph {
         }
         let constraint_names = (0..n_c).map(|i| format!("c{i}")).collect();
         let dimension_names = (0..n_d).map(|j| format!("d{j}")).collect();
-        Self { adj, n_constraints: n_c, n_dimensions: n_d, constraint_names, dimension_names }
+        Self {
+            adj,
+            n_constraints: n_c,
+            n_dimensions: n_d,
+            constraint_names,
+            dimension_names,
+        }
     }
 
     /// Build an identity graph (each constraint touches exactly its own dimension).
@@ -69,7 +85,13 @@ impl DependencyGraph {
         }
         let constraint_names = (0..n).map(|i| format!("c{i}")).collect();
         let dimension_names = (0..n).map(|j| format!("d{j}")).collect();
-        Self { adj, n_constraints: n, n_dimensions: n, constraint_names, dimension_names }
+        Self {
+            adj,
+            n_constraints: n,
+            n_dimensions: n,
+            constraint_names,
+            dimension_names,
+        }
     }
 
     #[inline]
@@ -131,17 +153,25 @@ impl DependencyGraph {
             queue.push_back((true, seed));
             while let Some((is_c, idx)) = queue.pop_front() {
                 if is_c {
-                    if visited_c[idx] { continue; }
+                    if visited_c[idx] {
+                        continue;
+                    }
                     visited_c[idx] = true;
                     comp_c_count += 1;
                     for d in self.constraint_dims(idx) {
-                        if !visited_d[d] { queue.push_back((false, d)); }
+                        if !visited_d[d] {
+                            queue.push_back((false, d));
+                        }
                     }
                 } else {
-                    if visited_d[idx] { continue; }
+                    if visited_d[idx] {
+                        continue;
+                    }
                     visited_d[idx] = true;
                     for c in self.dim_constraints(idx) {
-                        if !visited_c[c] { queue.push_back((true, c)); }
+                        if !visited_c[c] {
+                            queue.push_back((true, c));
+                        }
                     }
                 }
             }
@@ -155,7 +185,11 @@ impl DependencyGraph {
             1.0
         };
 
-        GraphStats { n_blocks, largest_block: largest, speedup_potential: speedup }
+        GraphStats {
+            n_blocks,
+            largest_block: largest,
+            speedup_potential: speedup,
+        }
     }
 }
 
@@ -202,7 +236,13 @@ impl FractureResult {
         } else {
             1.0
         };
-        Self { blocks, graph, n_blocks, largest_block_size, speedup_potential }
+        Self {
+            blocks,
+            graph,
+            n_blocks,
+            largest_block_size,
+            speedup_potential,
+        }
     }
 }
 
@@ -215,7 +255,9 @@ impl FractureResult {
 pub struct Fracturer;
 
 impl Fracturer {
-    pub fn new() -> Self { Self }
+    pub fn new() -> Self {
+        Self
+    }
 
     /// Find connected components via BFS on the bipartite graph.
     pub fn fracture(&self, graph: &DependencyGraph) -> FractureResult {
@@ -234,18 +276,26 @@ impl Fracturer {
 
             while let Some((is_constraint, idx)) = queue.pop_front() {
                 if is_constraint {
-                    if visited_c[idx] { continue; }
+                    if visited_c[idx] {
+                        continue;
+                    }
                     visited_c[idx] = true;
                     comp_c.push(idx);
                     for d in graph.constraint_dims(idx) {
-                        if !visited_d[d] { queue.push_back((false, d)); }
+                        if !visited_d[d] {
+                            queue.push_back((false, d));
+                        }
                     }
                 } else {
-                    if visited_d[idx] { continue; }
+                    if visited_d[idx] {
+                        continue;
+                    }
                     visited_d[idx] = true;
                     comp_d.push(idx);
                     for c in graph.dim_constraints(idx) {
-                        if !visited_c[c] { queue.push_back((true, c)); }
+                        if !visited_c[c] {
+                            queue.push_back((true, c));
+                        }
                     }
                 }
             }
@@ -253,7 +303,11 @@ impl Fracturer {
             comp_c.sort_unstable();
             comp_d.sort_unstable();
             let size = comp_c.len();
-            blocks.push(Block { constraint_indices: comp_c, dimension_indices: comp_d, size });
+            blocks.push(Block {
+                constraint_indices: comp_c,
+                dimension_indices: comp_d,
+                size,
+            });
         }
 
         // Isolated dimensions (no constraints)
@@ -294,7 +348,11 @@ pub struct AdaptiveFracturer {
 
 impl AdaptiveFracturer {
     pub fn new() -> Self {
-        Self { last_result: None, fracturer: Fracturer::new(), refracture_count: 0 }
+        Self {
+            last_result: None,
+            fracturer: Fracturer::new(),
+            refracture_count: 0,
+        }
     }
 
     /// Re-fracture with new graph, returning result and delta from last.
@@ -321,7 +379,8 @@ impl AdaptiveFracturer {
                     blocks_before: old.n_blocks,
                     blocks_after: new_result.n_blocks,
                     structure_changed: changed,
-                    max_block_size_delta: new_result.largest_block_size as isize - old.largest_block_size as isize,
+                    max_block_size_delta: new_result.largest_block_size as isize
+                        - old.largest_block_size as isize,
                     speedup_delta: new_result.speedup_potential - old.speedup_potential,
                 }
             }

@@ -30,8 +30,10 @@
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 
-pub mod graph;
 pub mod coalesce;
+pub mod graph;
 
-pub use graph::{DependencyGraph, FractureResult, Block, Fracturer, AdaptiveFracturer, FractureDelta};
 pub use coalesce::Coalescer;
+pub use graph::{
+    AdaptiveFracturer, Block, DependencyGraph, FractureDelta, FractureResult, Fracturer,
+};

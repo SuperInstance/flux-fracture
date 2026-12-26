@@ -22,7 +22,10 @@ fn test_fully_independent_8_blocks() {
 
     assert_eq!(result.n_blocks, 8, "identity graph must have 8 blocks");
     assert_eq!(result.largest_block_size, 1, "each block has 1 constraint");
-    assert!((result.speedup_potential - 8.0).abs() < 1e-9, "speedup = 8x");
+    assert!(
+        (result.speedup_potential - 8.0).abs() < 1e-9,
+        "speedup = 8x"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -45,7 +48,10 @@ fn test_block_diagonal_2_blocks() {
 
     assert_eq!(result.n_blocks, 2, "block diagonal must have 2 blocks");
     assert_eq!(result.largest_block_size, 4, "each block has 4 constraints");
-    assert!((result.speedup_potential - 2.0).abs() < 1e-9, "speedup = 2x");
+    assert!(
+        (result.speedup_potential - 2.0).abs() < 1e-9,
+        "speedup = 2x"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -67,7 +73,10 @@ fn test_chain_1_block() {
     let fracturer = Fracturer::new();
     let result = fracturer.fracture(&graph);
 
-    assert_eq!(result.n_blocks, 1, "cyclic chain is fully connected → 1 block");
+    assert_eq!(
+        result.n_blocks, 1,
+        "cyclic chain is fully connected → 1 block"
+    );
     assert_eq!(result.largest_block_size, 8);
 }
 
@@ -97,17 +106,21 @@ fn test_fully_connected_1_block() {
 // ---------------------------------------------------------------------------
 
 const BOUNDS: [(f64, f64); 8] = [
-    (0.0, 8000.0),    // d0
-    (0.0, 300.0),     // d1
-    (-40.0, 150.0),   // d2
-    (0.0, 100.0),     // d3
-    (0.0, 200.0),     // d4
-    (-720.0, 720.0),  // d5
-    (9.0, 16.0),      // d6
-    (0.0, 100.0),     // d7
+    (0.0, 8000.0),   // d0
+    (0.0, 300.0),    // d1
+    (-40.0, 150.0),  // d2
+    (0.0, 100.0),    // d3
+    (0.0, 200.0),    // d4
+    (-720.0, 720.0), // d5
+    (9.0, 16.0),     // d6
+    (0.0, 100.0),    // d7
 ];
 
-fn verify_structure(graph: &DependencyGraph, frac: &FractureResult, test_values: &[[f64; 8]]) -> usize {
+fn verify_structure(
+    graph: &DependencyGraph,
+    frac: &FractureResult,
+    test_values: &[[f64; 8]],
+) -> usize {
     let coalescer = Coalescer::new();
     let mut mismatches = 0usize;
 
@@ -145,7 +158,9 @@ fn verify_structure(graph: &DependencyGraph, frac: &FractureResult, test_values:
         }
 
         let (correct, _) = coalescer.verify_coalescence(&block_masks, &block_indices, mono_mask);
-        if !correct { mismatches += 1; }
+        if !correct {
+            mismatches += 1;
+        }
     }
 
     mismatches
@@ -153,19 +168,19 @@ fn verify_structure(graph: &DependencyGraph, frac: &FractureResult, test_values:
 
 fn make_test_values() -> Vec<[f64; 8]> {
     vec![
-        [4000.0, 150.0, 25.0, 50.0, 100.0, 0.0, 12.0, 50.0],       // all in bounds
-        [9000.0, 400.0, -50.0, 200.0, 300.0, 800.0, 5.0, 150.0],    // all out
-        [4000.0, 400.0, 25.0, 50.0, 100.0, 0.0, 12.0, 50.0],       // d1 out
-        [4000.0, 150.0, -50.0, 50.0, 100.0, 0.0, 12.0, 50.0],      // d2 out
-        [4000.0, 150.0, 25.0, 200.0, 100.0, 0.0, 12.0, 50.0],      // d3 out
-        [4000.0, 150.0, 25.0, 50.0, 300.0, 0.0, 12.0, 50.0],       // d4 out
-        [4000.0, 150.0, 25.0, 50.0, 100.0, 800.0, 12.0, 50.0],     // d5 out
-        [4000.0, 150.0, 25.0, 50.0, 100.0, 0.0, 5.0, 50.0],        // d6 out
-        [4000.0, 150.0, 25.0, 50.0, 100.0, 0.0, 12.0, 150.0],      // d7 out
-        [0.0, 0.0, -40.0, 0.0, 0.0, -720.0, 9.0, 0.0],             // exact lo bounds
-        [8000.0, 300.0, 150.0, 100.0, 200.0, 720.0, 16.0, 100.0],  // exact hi bounds
-        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],                  // zeros
-        [4000.0, 150.0, 55.0, 50.0, 100.0, 360.0, 12.5, 50.0],     // all valid
+        [4000.0, 150.0, 25.0, 50.0, 100.0, 0.0, 12.0, 50.0], // all in bounds
+        [9000.0, 400.0, -50.0, 200.0, 300.0, 800.0, 5.0, 150.0], // all out
+        [4000.0, 400.0, 25.0, 50.0, 100.0, 0.0, 12.0, 50.0], // d1 out
+        [4000.0, 150.0, -50.0, 50.0, 100.0, 0.0, 12.0, 50.0], // d2 out
+        [4000.0, 150.0, 25.0, 200.0, 100.0, 0.0, 12.0, 50.0], // d3 out
+        [4000.0, 150.0, 25.0, 50.0, 300.0, 0.0, 12.0, 50.0], // d4 out
+        [4000.0, 150.0, 25.0, 50.0, 100.0, 800.0, 12.0, 50.0], // d5 out
+        [4000.0, 150.0, 25.0, 50.0, 100.0, 0.0, 5.0, 50.0],  // d6 out
+        [4000.0, 150.0, 25.0, 50.0, 100.0, 0.0, 12.0, 150.0], // d7 out
+        [0.0, 0.0, -40.0, 0.0, 0.0, -720.0, 9.0, 0.0],       // exact lo bounds
+        [8000.0, 300.0, 150.0, 100.0, 200.0, 720.0, 16.0, 100.0], // exact hi bounds
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],            // zeros
+        [4000.0, 150.0, 55.0, 50.0, 100.0, 360.0, 12.5, 50.0], // all valid
     ]
 }
 

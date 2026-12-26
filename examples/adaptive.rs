@@ -19,7 +19,10 @@ fn main() {
     // Phase 2: Same graph again — no change detected
     println!("\nPhase 2: Same graph (no change expected)");
     let (_res, delta) = adaptive.update(&g1);
-    println!("  Changed: {} | Refracture count: {}", delta.structure_changed, adaptive.refracture_count);
+    println!(
+        "  Changed: {} | Refracture count: {}",
+        delta.structure_changed, adaptive.refracture_count
+    );
 
     // Phase 3: Collapse to block diagonal — structure changes
     println!("\nPhase 3: Collapse to block diagonal (2×4)");
@@ -49,5 +52,8 @@ fn main() {
     // Summary
     println!("\n--- Summary ---");
     println!("Total re-fractures: {}", adaptive.refracture_count);
-    println!("(Only {} out of 4 updates triggered actual re-computation)", adaptive.refracture_count);
+    println!(
+        "(Only {} out of 4 updates triggered actual re-computation)",
+        adaptive.refracture_count
+    );
 }

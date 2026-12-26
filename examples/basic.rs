@@ -7,7 +7,10 @@ fn main() {
 
     // Build an identity graph: 8 constraints, each on its own dimension
     let graph = DependencyGraph::identity(8);
-    println!("Graph: {} constraints × {} dimensions", graph.n_constraints, graph.n_dimensions);
+    println!(
+        "Graph: {} constraints × {} dimensions",
+        graph.n_constraints, graph.n_dimensions
+    );
 
     // Fracture into independent blocks
     let fracturer = Fracturer::new();

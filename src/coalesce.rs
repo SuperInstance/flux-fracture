@@ -23,7 +23,9 @@ use alloc::vec::Vec;
 pub struct Coalescer;
 
 impl Coalescer {
-    pub fn new() -> Self { Self }
+    pub fn new() -> Self {
+        Self
+    }
 
     /// Coalesce integer error masks via bitwise OR.
     pub fn coalesce_masks(&self, block_masks: &[u64]) -> u64 {
@@ -69,7 +71,10 @@ impl Coalescer {
         }
 
         if reconstructed == monolithic_mask {
-            (true, format!("PERFECT MATCH: coalesced=0x{monolithic_mask:x}"))
+            (
+                true,
+                format!("PERFECT MATCH: coalesced=0x{monolithic_mask:x}"),
+            )
         } else {
             let false_neg = monolithic_mask & !reconstructed;
             let false_pos = reconstructed & !monolithic_mask;
