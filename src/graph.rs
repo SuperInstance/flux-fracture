@@ -18,6 +18,9 @@ use std::collections::VecDeque;
 // DependencyGraph — Bipartite constraint×dimension adjacency
 // ---------------------------------------------------------------------------
 
+/// Largest adjacency matrix (constraints × dimensions) a graph may hold.
+pub const MAX_CELLS: usize = 1 << 24;
+
 /// Bipartite graph: constraints (rows) × dimensions (columns).
 ///
 /// Edge (i, j) exists iff constraint `i` involves dimension `j`.
@@ -25,73 +28,77 @@ use std::collections::VecDeque;
 pub struct DependencyGraph {
     /// Row-major adjacency: `adj[c * n_dimensions + d]` is 1 if connected.
     adj: Vec<u8>,
-    pub n_constraints: usize,
-    pub n_dimensions: usize,
+    n_constraints: usize,
+    n_dimensions: usize,
     pub constraint_names: Vec<String>,
     pub dimension_names: Vec<String>,
 }
 
 impl DependencyGraph {
     /// Build from a flat adjacency matrix (row-major, `n_constraints × n_dimensions`).
-    pub fn from_adjacency(adj: Vec<u8>, n_constraints: usize, n_dimensions: usize) -> Self {
-        assert_eq!(
-            adj.len(),
-            n_constraints * n_dimensions,
-            "adjacency size mismatch"
-        );
-        let constraint_names = (0..n_constraints).map(|i| format!("c{i}")).collect();
-        let dimension_names = (0..n_dimensions).map(|j| format!("d{j}")).collect();
-        Self {
+    ///
+    /// Returns `None` if the length is wrong or the graph is larger than
+    /// [`MAX_CELLS`].
+    pub fn from_adjacency(adj: Vec<u8>, n_constraints: usize, n_dimensions: usize) -> Option<Self> {
+        if Self::cells(n_constraints, n_dimensions) != Some(adj.len()) {
+            return None;
+        }
+        Some(Self {
             adj,
             n_constraints,
             n_dimensions,
-            constraint_names,
-            dimension_names,
+            constraint_names: (0..n_constraints).map(|i| format!("c{i}")).collect(),
+            dimension_names: (0..n_dimensions).map(|j| format!("d{j}")).collect(),
+        })
+    }
+
+    fn cells(n_constraints: usize, n_dimensions: usize) -> Option<usize> {
+        if n_constraints > MAX_CELLS || n_dimensions > MAX_CELLS {
+            return None;
         }
+        n_constraints
+            .checked_mul(n_dimensions)
+            .filter(|&n| n <= MAX_CELLS)
     }
 
     /// Build from per-constraint dimension masks.
     ///
     /// `masks[i]` contains the dimension indices that constraint `i` involves.
-    pub fn from_masks(masks: &[&[usize]]) -> Self {
+    /// Returns `None` if the graph would be larger than [`MAX_CELLS`].
+    pub fn from_masks(masks: &[&[usize]]) -> Option<Self> {
         let n_c = masks.len();
-        let n_d = masks
-            .iter()
-            .flat_map(|m| m.iter().copied())
-            .max()
-            .map_or(0, |m| m + 1);
-        let mut adj = vec![0u8; n_c * n_d];
+        let n_d = match masks.iter().flat_map(|m| m.iter()).max() {
+            Some(&m) => m.checked_add(1)?,
+            None => 0,
+        };
+        let mut adj = vec![0u8; Self::cells(n_c, n_d)?];
         for (i, m) in masks.iter().enumerate() {
             for &d in *m {
                 adj[i * n_d + d] = 1;
             }
         }
-        let constraint_names = (0..n_c).map(|i| format!("c{i}")).collect();
-        let dimension_names = (0..n_d).map(|j| format!("d{j}")).collect();
-        Self {
-            adj,
-            n_constraints: n_c,
-            n_dimensions: n_d,
-            constraint_names,
-            dimension_names,
-        }
+        Self::from_adjacency(adj, n_c, n_d)
     }
 
     /// Build an identity graph (each constraint touches exactly its own dimension).
-    pub fn identity(n: usize) -> Self {
-        let mut adj = vec![0u8; n * n];
+    ///
+    /// Returns `None` if `n * n` is larger than [`MAX_CELLS`].
+    pub fn identity(n: usize) -> Option<Self> {
+        let mut adj = vec![0u8; Self::cells(n, n)?];
         for i in 0..n {
             adj[i * n + i] = 1;
         }
-        let constraint_names = (0..n).map(|i| format!("c{i}")).collect();
-        let dimension_names = (0..n).map(|j| format!("d{j}")).collect();
-        Self {
-            adj,
-            n_constraints: n,
-            n_dimensions: n,
-            constraint_names,
-            dimension_names,
-        }
+        Self::from_adjacency(adj, n, n)
+    }
+
+    /// Number of constraints (rows).
+    pub fn n_constraints(&self) -> usize {
+        self.n_constraints
+    }
+
+    /// Number of dimensions (columns).
+    pub fn n_dimensions(&self) -> usize {
+        self.n_dimensions
     }
 
     #[inline]
@@ -99,96 +106,71 @@ impl DependencyGraph {
         c * self.n_dimensions + d
     }
 
-    /// Whether constraint `c` involves dimension `d`.
+    /// Whether constraint `c` involves dimension `d`. False outside the graph.
     #[inline]
     pub fn involves(&self, c: usize, d: usize) -> bool {
-        self.adj[self.idx(c, d)] != 0
+        c < self.n_constraints && d < self.n_dimensions && self.adj[self.idx(c, d)] != 0
     }
 
     /// Dimensions involved in constraint `c`.
     pub fn constraint_dims(&self, c: usize) -> Vec<usize> {
-        let base = c * self.n_dimensions;
         (0..self.n_dimensions)
-            .filter(|&d| self.adj[base + d] != 0)
+            .filter(|&d| self.involves(c, d))
             .collect()
     }
 
     /// Constraints involving dimension `d`.
     pub fn dim_constraints(&self, d: usize) -> Vec<usize> {
         (0..self.n_constraints)
-            .filter(|&c| self.adj[self.idx(c, d)] != 0)
+            .filter(|&c| self.involves(c, d))
             .collect()
     }
 
-    /// Mutable access to set an edge.
-    pub fn set_edge(&mut self, c: usize, d: usize, val: u8) {
-        let idx = c * self.n_dimensions + d;
+    /// Set an edge. Returns false, changing nothing, if it is outside the graph.
+    #[must_use]
+    pub fn set_edge(&mut self, c: usize, d: usize, val: u8) -> bool {
+        if c >= self.n_constraints || d >= self.n_dimensions {
+            return false;
+        }
+        let idx = self.idx(c, d);
         self.adj[idx] = val;
+        true
     }
 
-    /// Fill a rectangular block with 1s.
-    pub fn fill_block(&mut self, c_start: usize, c_end: usize, d_start: usize, d_end: usize) {
-        let nd = self.n_dimensions;
+    /// Fill the block `c_start..c_end × d_start..d_end` with 1s.
+    ///
+    /// Returns false, changing nothing, if the block is reversed or reaches
+    /// outside the graph.
+    #[must_use]
+    pub fn fill_block(
+        &mut self,
+        c_start: usize,
+        c_end: usize,
+        d_start: usize,
+        d_end: usize,
+    ) -> bool {
+        if c_start > c_end || d_start > d_end {
+            return false;
+        }
+        if c_end > self.n_constraints || d_end > self.n_dimensions {
+            return false;
+        }
         for c in c_start..c_end {
             for d in d_start..d_end {
-                self.adj[c * nd + d] = 1;
+                let idx = self.idx(c, d);
+                self.adj[idx] = 1;
             }
         }
+        true
     }
 
-    /// Graph statistics.
+    /// Graph statistics, counted the same way as [`Fracturer::fracture`].
     pub fn stats(&self) -> GraphStats {
-        // Quick connected-component count without allocating full FractureResult
-        let mut visited_c = vec![false; self.n_constraints];
-        let mut visited_d = vec![false; self.n_dimensions];
-        let mut n_blocks = 0usize;
-        let mut largest = 0usize;
-
-        for seed in 0..self.n_constraints {
-            if visited_c[seed] {
-                continue;
-            }
-            let mut comp_c_count = 0usize;
-            let mut queue: VecDeque<(bool, usize)> = VecDeque::new(); // true=constraint, false=dim
-            queue.push_back((true, seed));
-            while let Some((is_c, idx)) = queue.pop_front() {
-                if is_c {
-                    if visited_c[idx] {
-                        continue;
-                    }
-                    visited_c[idx] = true;
-                    comp_c_count += 1;
-                    for d in self.constraint_dims(idx) {
-                        if !visited_d[d] {
-                            queue.push_back((false, d));
-                        }
-                    }
-                } else {
-                    if visited_d[idx] {
-                        continue;
-                    }
-                    visited_d[idx] = true;
-                    for c in self.dim_constraints(idx) {
-                        if !visited_c[c] {
-                            queue.push_back((true, c));
-                        }
-                    }
-                }
-            }
-            n_blocks += 1;
-            largest = largest.max(comp_c_count);
-        }
-
-        let speedup = if largest > 0 && self.n_constraints > 0 {
-            self.n_constraints as f64 / largest as f64
-        } else {
-            1.0
-        };
-
+        let r = Fracturer::new().fracture(self);
         GraphStats {
-            n_blocks,
-            largest_block: largest,
-            speedup_potential: speedup,
+            n_blocks: r.n_blocks,
+            largest_block: r.largest_block_size,
+            speedup_potential: r.speedup_potential,
         }
     }
 }
@@ -311,8 +293,8 @@ impl Fracturer {
         }
 
         // Isolated dimensions (no constraints)
-        for d in 0..graph.n_dimensions {
-            if !visited_d[d] {
+        for (d, &seen) in visited_d.iter().enumerate() {
+            if !seen {
                 blocks.push(Block {
                     constraint_indices: Vec::new(),
                     dimension_indices: vec![d],
@@ -368,13 +350,14 @@ impl AdaptiveFracturer {
                 speedup_delta: new_result.speedup_potential,
             },
             Some(old) => {
-                let old_sizes: Vec<usize> = old.blocks.iter().map(|b| b.size).collect();
-                let new_sizes: Vec<usize> = new_result.blocks.iter().map(|b| b.size).collect();
-                let mut old_sorted = old_sizes.clone();
-                let mut new_sorted = new_sizes.clone();
-                old_sorted.sort_unstable();
-                new_sorted.sort_unstable();
-                let changed = old_sorted != new_sorted;
+                // Blocks come out in a fixed order, so members compare directly.
+                let members =
+                    |b: &Block| (b.constraint_indices.clone(), b.dimension_indices.clone());
+                let changed = !old
+                    .blocks
+                    .iter()
+                    .map(members)
+                    .eq(new_result.blocks.iter().map(members));
                 FractureDelta {
                     blocks_before: old.n_blocks,
                     blocks_after: new_result.n_blocks,
@@ -396,5 +379,17 @@ impl AdaptiveFracturer {
 
     pub fn current(&self) -> Option<&FractureResult> {
         self.last_result.as_ref()
+    }
+}
+
+impl Default for Fracturer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Default for AdaptiveFracturer {
+    fn default() -> Self {
+        Self::new()
     }
 }

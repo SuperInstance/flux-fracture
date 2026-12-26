@@ -9,17 +9,11 @@ use alloc::vec;
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 
-/// Coalesces block-level error masks into a unified error mask.
+/// Merges per-block violation masks.
 ///
-/// ## Correctness Proof
-///
-/// Let Eᵢ be the error mask for block i. Each Eᵢ encodes constraint
-/// violations for constraints in block i. Since blocks are independent
-/// (no shared dimensions), the violation events are disjoint.
-/// The total error mask `E = E₁ | E₂ | … | Eₖ` captures ALL violations.
-///
-/// **No false negatives:** if constraint j is violated, it appears in exactly
-/// one block's mask, so its bit is set in the OR.
+/// A block mask numbers its bits within the block: bit `k` means the block's
+/// `k`-th constraint. [`Coalescer::coalesce`] maps those back to global
+/// constraint numbers before merging. This type does not check constraints.
 pub struct Coalescer;
 
 impl Coalescer {
@@ -27,60 +21,92 @@ impl Coalescer {
         Self
     }
 
-    /// Coalesce integer error masks via bitwise OR.
-    pub fn coalesce_masks(&self, block_masks: &[u64]) -> u64 {
-        block_masks.iter().fold(0u64, |acc, &m| acc | m)
+    /// Bitwise OR of masks whose bits are **already** global constraint numbers.
+    ///
+    /// Block-local masks must go through [`Coalescer::coalesce`] instead.
+    pub fn coalesce_masks(&self, global_masks: &[u64]) -> u64 {
+        global_masks.iter().fold(0u64, |acc, &m| acc | m)
     }
 
-    /// Coalesce boolean violation arrays via elementwise OR.
-    pub fn coalesce_arrays(&self, block_arrays: &[Vec<u8>]) -> Vec<u8> {
-        if block_arrays.is_empty() {
-            return Vec::new();
+    /// Merge block-local masks; `block_constraint_indices[i]` lists block `i`'s
+    /// constraints in bit order (see `Block::constraint_indices`).
+    ///
+    /// Errors if the two slices differ in length, a mask has a bit beyond its
+    /// block, or a set bit belongs to constraint 64 or higher.
+    pub fn coalesce(
+        &self,
+        block_masks: &[u64],
+        block_constraint_indices: &[Vec<usize>],
+    ) -> Result<u64, String> {
+        if block_masks.len() != block_constraint_indices.len() {
+            return Err(format!(
+                "{} masks for {} blocks",
+                block_masks.len(),
+                block_constraint_indices.len()
+            ));
         }
-        let len = block_arrays[0].len();
-        let mut result = vec![0u8; len];
-        for arr in block_arrays {
-            for (i, &v) in arr.iter().enumerate() {
-                result[i] |= v;
+        let mut global = 0u64;
+        for (block, (&mask, indices)) in
+            block_masks.iter().zip(block_constraint_indices).enumerate()
+        {
+            let mut rest = mask;
+            while rest != 0 {
+                let bit = rest.trailing_zeros() as usize;
+                rest &= rest - 1;
+                match indices.get(bit) {
+                    Some(&c) if c < 64 => global |= 1u64 << c,
+                    Some(&c) => return Err(format!("constraint {c} does not fit a 64-bit mask")),
+                    None => return Err(format!("block {block} has no constraint for bit {bit}")),
+                }
             }
         }
-        result
+        Ok(global)
     }
 
-    /// Verify that coalesced result equals monolithic result.
+    /// Elementwise OR of violation arrays of one common length.
     ///
-    /// Each block mask has bits only for its own constraints (bit position
-    /// within the block). We reconstruct a global mask by mapping each block-local
-    /// bit back to the global constraint index.
+    /// Returns `None` if the lengths differ.
+    pub fn coalesce_arrays(&self, block_arrays: &[Vec<u8>]) -> Option<Vec<u8>> {
+        let len = block_arrays.first().map_or(0, Vec::len);
+        let mut result = vec![0u8; len];
+        for arr in block_arrays {
+            if arr.len() != len {
+                return None;
+            }
+            for (out, &v) in result.iter_mut().zip(arr) {
+                *out |= v;
+            }
+        }
+        Some(result)
+    }
+
+    /// Compare the merged block masks with a mask computed in one pass.
     ///
-    /// Returns `(is_correct, message)`.
+    /// Returns `(matches, message)`. Unusable input does not match.
     pub fn verify_coalescence(
         &self,
         block_masks: &[u64],
         block_constraint_indices: &[Vec<usize>],
         monolithic_mask: u64,
     ) -> (bool, String) {
-        // Reconstruct global mask from block-local masks
-        let mut reconstructed: u64 = 0;
-        for (mask, indices) in block_masks.iter().zip(block_constraint_indices.iter()) {
-            for (bit_pos, &c_idx) in indices.iter().enumerate() {
-                if mask & (1u64 << bit_pos) != 0 {
-                    reconstructed |= 1u64 << c_idx;
-                }
-            }
-        }
-
-        if reconstructed == monolithic_mask {
-            (
-                true,
-                format!("PERFECT MATCH: coalesced=0x{monolithic_mask:x}"),
-            )
+        let merged = match self.coalesce(block_masks, block_constraint_indices) {
+            Ok(m) => m,
+            Err(e) => return (false, format!("NOT CHECKED: {e}")),
+        };
+        if merged == monolithic_mask {
+            (true, format!("MATCH: 0x{monolithic_mask:x}"))
         } else {
-            let false_neg = monolithic_mask & !reconstructed;
-            let false_pos = reconstructed & !monolithic_mask;
+            let false_neg = monolithic_mask & !merged;
+            let false_pos = merged & !monolithic_mask;
             (false, format!(
-                "MISMATCH: coalesced=0x{reconstructed:x} vs monolithic=0x{monolithic_mask:x} | false_neg=0x{false_neg:x} false_pos=0x{false_pos:x}"
+                "MISMATCH: coalesced=0x{merged:x} vs monolithic=0x{monolithic_mask:x} | false_neg=0x{false_neg:x} false_pos=0x{false_pos:x}"
             ))
         }
+    }
+}
+
+impl Default for Coalescer {
+    fn default() -> Self {
+        Self::new()
     }
 }

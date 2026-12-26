@@ -3,7 +3,7 @@
 use flux_fracture::*;
 
 fn make_identity_graph(n: usize) -> DependencyGraph {
-    DependencyGraph::identity(n)
+    DependencyGraph::identity(n).unwrap()
 }
 
 fn check_constraint(value: f64, lo: f64, hi: f64) -> bool {
@@ -34,9 +34,9 @@ fn test_fully_independent_8_blocks() {
 
 fn make_block_diagonal_graph() -> DependencyGraph {
     let n = 8usize;
-    let mut graph = DependencyGraph::identity(n);
-    graph.fill_block(0, 4, 0, 4);
-    graph.fill_block(4, 8, 4, 8);
+    let mut graph = DependencyGraph::identity(n).unwrap();
+    assert!(graph.fill_block(0, 4, 0, 4));
+    assert!(graph.fill_block(4, 8, 4, 8));
     graph
 }
 
@@ -60,9 +60,9 @@ fn test_block_diagonal_2_blocks() {
 
 fn make_chain_graph() -> DependencyGraph {
     let n = 8usize;
-    let mut graph = DependencyGraph::identity(n);
+    let mut graph = DependencyGraph::identity(n).unwrap();
     for i in 0..n {
-        graph.set_edge(i, (i + 1) % n, 1);
+        assert!(graph.set_edge(i, (i + 1) % n, 1));
     }
     graph
 }
@@ -87,7 +87,7 @@ fn test_chain_1_block() {
 fn make_fully_connected_graph() -> DependencyGraph {
     let n = 8usize;
     let adj = vec![1u8; n * n];
-    DependencyGraph::from_adjacency(adj, n, n)
+    DependencyGraph::from_adjacency(adj, n, n).unwrap()
 }
 
 #[test]
@@ -127,7 +127,7 @@ fn verify_structure(
     for row in test_values {
         // Monolithic check
         let mut mono_mask: u64 = 0;
-        for i in 0..graph.n_constraints {
+        for i in 0..graph.n_constraints() {
             let dims = graph.constraint_dims(i);
             for &d in &dims {
                 let (lo, hi) = BOUNDS[d];
@@ -257,7 +257,7 @@ fn test_coalesce_arrays() {
     let a = vec![1, 0, 1];
     let b = vec![0, 1, 1];
     let result = coalescer.coalesce_arrays(&[a, b]);
-    assert_eq!(result, vec![1, 1, 1]);
+    assert_eq!(result.unwrap(), vec![1, 1, 1]);
 }
 
 // ---------------------------------------------------------------------------
@@ -290,9 +290,9 @@ fn test_adaptive_refracture() {
 #[test]
 fn test_graph_from_masks() {
     let masks: Vec<&[usize]> = vec![&[0, 2], &[1], &[0, 1, 3]];
-    let graph = DependencyGraph::from_masks(&masks);
-    assert_eq!(graph.n_constraints, 3);
-    assert_eq!(graph.n_dimensions, 4);
+    let graph = DependencyGraph::from_masks(&masks).unwrap();
+    assert_eq!(graph.n_constraints(), 3);
+    assert_eq!(graph.n_dimensions(), 4);
     assert!(graph.involves(0, 0));
     assert!(graph.involves(0, 2));
     assert!(!graph.involves(0, 1));

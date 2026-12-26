@@ -1,8 +1,8 @@
 [package]
 name = "flux-fracture"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Disjoint linear algebra for constraint systems — fracture into independent blocks, coalesce provably correct"
+description = "Disjoint linear algebra for constraint systems — fracture into independent blocks, merge per-block violation masks"
 license = "MIT"
 authors = ["Forgemaster ⚒️ <forgemaster@superinstance.org>"]
 repository = "https://github.com/SuperInstance/flux-fracture"

@@ -2,19 +2,10 @@
 //!
 //! FRACTURE-COALESCE: Disjoint Linear Algebra for Constraint Systems.
 //!
-//! If constraints are independent, the partition function factorizes Z = Π(Zᵢ).
-//! This crate makes that **operational** by fracturing constraint systems into
-//! independent blocks and coalescing results provably correct.
-//!
-//! ## Theorem
-//!
-//! If fracture correctly identifies connected components of the
-//! constraint–dimension dependency graph, coalescence via bitwise OR
-//! preserves zero false negatives.
-//!
-//! **Proof:** Each constraint violation is a Boolean event. For independent blocks,
-//! the event spaces are disjoint (no shared dimensions). The union of all
-//! violations = OR of block error masks. QED.
+//! Constraints that share no dimension can be checked separately. This crate
+//! finds those groups (connected components of the constraint–dimension graph)
+//! and merges per-group violation masks back into global constraint numbers.
+//! It does not check constraints itself.
 //!
 //! ## `no_std` support
 //!
@@ -22,7 +13,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! flux-fracture = { version = "0.1.0", default-features = false }
+//! flux-fracture = { version = "0.2", default-features = false }
 //! ```
 
 #![cfg_attr(not(feature = "std"), no_std)]
@@ -37,3 +28,7 @@ pub use coalesce::Coalescer;
 pub use graph::{
     AdaptiveFracturer, Block, DependencyGraph, FractureDelta, FractureResult, Fracturer,
 };
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeExamples;

@@ -2,14 +2,14 @@ use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criteri
 use flux_fracture::*;
 
 fn build_identity(n: usize) -> DependencyGraph {
-    DependencyGraph::identity(n)
+    DependencyGraph::identity(n).unwrap()
 }
 
 fn build_block_diagonal(n: usize) -> DependencyGraph {
-    let mut graph = DependencyGraph::identity(n);
+    let mut graph = DependencyGraph::identity(n).unwrap();
     let half = n / 2;
-    graph.fill_block(0, half, 0, half);
-    graph.fill_block(half, n, half, n);
+    assert!(graph.fill_block(0, half, 0, half));
+    assert!(graph.fill_block(half, n, half, n));
     graph
 }
 
