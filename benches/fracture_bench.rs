@@ -1,15 +1,15 @@
-use criterion::{black_box, criterion_group, criterion_main, Criterion, BenchmarkId};
+use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion};
 use flux_fracture::*;
 
 fn build_identity(n: usize) -> DependencyGraph {
-    DependencyGraph::identity(n)
+    DependencyGraph::identity(n).unwrap()
 }
 
 fn build_block_diagonal(n: usize) -> DependencyGraph {
-    let mut graph = DependencyGraph::identity(n);
+    let mut graph = DependencyGraph::identity(n).unwrap();
     let half = n / 2;
-    graph.fill_block(0, half, 0, half);
-    graph.fill_block(half, n, half, n);
+    assert!(graph.fill_block(0, half, 0, half));
+    assert!(graph.fill_block(half, n, half, n));
     graph
 }
 
@@ -57,5 +57,12 @@ fn bench_coalesce(c: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, bench_fracture_8, bench_fracture_64, bench_fracture_256, bench_fracture_block_diagonal, bench_coalesce);
+criterion_group!(
+    benches,
+    bench_fracture_8,
+    bench_fracture_64,
+    bench_fracture_256,
+    bench_fracture_block_diagonal,
+    bench_coalesce
+);
 criterion_main!(benches);

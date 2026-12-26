@@ -7,9 +7,9 @@ fn main() {
     println!("=== flux-fracture: Coalesce Example ===\n");
 
     // Build a block-diagonal graph: 2 blocks of 4 constraints each
-    let mut graph = DependencyGraph::identity(8);
-    graph.fill_block(0, 4, 0, 4);
-    graph.fill_block(4, 8, 4, 8);
+    let mut graph = DependencyGraph::identity(8).unwrap();
+    assert!(graph.fill_block(0, 4, 0, 4));
+    assert!(graph.fill_block(4, 8, 4, 8));
 
     let fracturer = Fracturer::new();
     let result = fracturer.fracture(&graph);
@@ -44,13 +44,19 @@ fn main() {
 
     // Verify correctness
     let (ok, msg) = coalescer.verify_coalescence(&block_masks, &block_indices, monolithic);
-    println!("\nVerification: {} — {}", if ok { "✓ PASS" } else { "✗ FAIL" }, msg);
+    println!(
+        "\nVerification: {} — {}",
+        if ok { "✓ PASS" } else { "✗ FAIL" },
+        msg
+    );
 
     // Also demonstrate array coalescence
     println!("\n--- Array coalescence ---");
     let a = vec![1, 0, 1, 0];
     let b = vec![0, 1, 0, 0];
     let c = vec![0, 0, 1, 1];
-    let merged = coalescer.coalesce_arrays(&[a.clone(), b.clone(), c.clone()]);
+    let merged = coalescer
+        .coalesce_arrays(&[a.clone(), b.clone(), c.clone()])
+        .expect("equal lengths");
     println!("  {:?} OR {:?} OR {:?} = {:?}", a, b, c, merged);
 }

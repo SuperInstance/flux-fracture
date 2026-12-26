@@ -1,6 +1,6 @@
 # flux-fracture
 
-**Disjoint Linear Algebra for Constraint Systems** — fracture constraint systems into independent blocks, coalesce results provably correct.
+**Disjoint Linear Algebra for Constraint Systems** — fracture constraint systems into independent blocks, merge the results.
 
 > **This crate handles the dependency graph analysis** — splitting independent constraints into parallel blocks. It does NOT do bounds checking. For actual constraint validation, use:
 > - **[flux-engine-c](https://github.com/SuperInstance/flux-engine-c)** — C single-header with checking + fracture + sediment
@@ -13,7 +13,7 @@ Imagine you're checking 8 sensor readings against 8 safety limits. The naive app
 
 **Fracture** finds those independent groups. It builds a bipartite graph (constraints on one side, dimensions on the other, edges between them), then runs BFS to find connected components. Each component is an independent block you can solve in parallel.
 
-**Coalesce** stitches the results back together. Because the blocks are truly independent (no shared dimensions), merging their error masks is just bitwise OR. This isn't an approximation — it's provably identical to checking everything monolithically.
+**Coalesce** stitches the results back together. Each block numbers its mask bits from 0, so the bits are first mapped back to global constraint numbers and then OR-ed.
 
 **Adapt** handles the case where the dependency structure changes at runtime. Re-run fracture, get a delta of what changed, update only what moved.
 
@@ -21,31 +21,27 @@ Imagine you're checking 8 sensor readings against 8 safety limits. The naive app
 use flux_fracture::{DependencyGraph, Fracturer, Coalescer};
 
 // 8 constraints, each on its own dimension — fully independent
-let graph = DependencyGraph::identity(8);
+let graph = DependencyGraph::identity(8).unwrap();
 let result = Fracturer::new().fracture(&graph);
 
 // 8 independent blocks → 8× parallel speedup
 assert_eq!(result.n_blocks, 8);
 
-// Each block produces its own error mask
-let block_masks: Vec<u64> = vec![0b0001, 0b0010, 0b0100, 0b0000, 0b0000, 0b0000, 0b0000, 0b0000];
+// Each block numbers its own bits from 0: here constraints 0, 1 and 2 failed
+let block_masks: Vec<u64> = vec![1, 1, 1, 0, 0, 0, 0, 0];
+let indices: Vec<Vec<usize>> = result.blocks.iter().map(|b| b.constraint_indices.clone()).collect();
 
-// Coalesce: bitwise OR merges them perfectly
-let total = Coalescer::new().coalesce_masks(&block_masks);
-assert_eq!(total, 0b0111); // constraints 0, 1, 2 violated
+let total = Coalescer::new().coalesce(&block_masks, &indices).unwrap();
+assert_eq!(total, 0b0111);
 ```
 
-### Why This Works (The Theorem)
+### Why This Works
 
-> If fracture correctly identifies connected components of the constraint–dimension dependency graph, coalescence via bitwise OR preserves zero false negatives.
-
-**Proof:** Each constraint violation is a Boolean event. For independent blocks, the event spaces are disjoint (no shared dimensions). The union of all violations = OR of block error masks. QED.
-
-No approximations. No false negatives. The result is provably identical to monolithic checking because the blocks share no dimensions.
+Blocks share no dimensions, and every constraint is in exactly one block. So if each block is checked correctly, mapping its bits back to global numbers and OR-ing them gives the same mask as checking everything at once. Checking is your code; this crate only splits and merges. Masks hold 64 constraints.
 
 ## Dependency Structures
 
-The speedup you get depends entirely on how coupled your constraints are:
+The parallel speedup you could get depends entirely on how coupled your constraints are:
 
 | Structure | Constraints | Blocks | Speedup | Example |
 |-----------|:-----------:|:------:|:-------:|---------|
@@ -58,20 +54,13 @@ Independent constraints are the best case. Fully connected means fracture finds 
 
 ## What Rust Teaches Us
 
-Building a constraint fracture system in Rust isn't just a port — the language shapes the architecture:
-
-- **Zero-cost abstractions** — The `DependencyGraph`, `Fracturer`, and `Coalescer` are all stack-allocated structs with no hidden heap overhead. Generic over `u8`/`u16`/`u32`/`u64` masks? Same compiled code as concrete types.
-- **No GC in the hot path** — Constraint checking runs in tight loops. Rust's ownership model means zero allocation during fracture/coalesce (the BFS uses pre-allocated buffers). No GC pauses, no reference counting, no hidden costs.
-- **Ownership model = no aliasing bugs** — The bipartite graph is shared during fracture, but Rust's borrow checker guarantees no mutable aliasing. In a parallel system, this is the difference between "we think there are no data races" and "the compiler proved it."
-- **`Send + Sync` for free** — Each block produced by fracture is independently ownable. Want to rayon them? Just `into_par_iter()`. The type system already proved thread safety.
-
-The constraint system architecture maps naturally to Rust's strengths: batch processing over flat arrays, no shared mutable state between blocks, and provable safety at compile time.
+Blocks are plain owned `Vec`s, so they can be handed to threads without sharing mutable state. There are no dependencies and no `unsafe`.
 
 ## Installation
 
 ```toml
 [dependencies]
-flux-fracture = "0.1.0"
+flux-fracture = "0.2"
 ```
 
 Or from source:
@@ -90,13 +79,13 @@ Bipartite constraint×dimension adjacency graph.
 
 | Method | Description |
 |--------|-------------|
-| `from_adjacency(adj, n_c, n_d)` | Build from flat row-major adjacency |
+| `from_adjacency(adj, n_c, n_d)` | Build from flat row-major adjacency (`None` if wrong or too large) |
 | `from_masks(masks)` | Build from per-constraint dimension index lists |
 | `identity(n)` | Identity: constraint `i` touches only dimension `i` |
 | `involves(c, d)` | Check if constraint `c` involves dimension `d` |
 | `constraint_dims(c)` | Dimensions involved in constraint `c` |
 | `dim_constraints(d)` | Constraints involving dimension `d` |
-| `set_edge(c, d, val)` | Set an adjacency entry |
+| `set_edge(c, d, val)` | Set an adjacency entry (`false` if outside) |
 | `fill_block(c0, c1, d0, d1)` | Fill a rectangular block with 1s |
 | `stats()` | Connected-component statistics |
 
@@ -119,11 +108,12 @@ Splits a dependency graph into independent blocks via BFS.
 
 ### `Coalescer`
 
-Merges block results with zero false negatives.
+Merges block results.
 
 | Method | Description |
 |--------|-------------|
-| `coalesce_masks(&[u64])` | Bitwise OR of error masks |
+| `coalesce(masks, indices)` | Map block-local bits to global numbers and OR them |
+| `coalesce_masks(&[u64])` | Bitwise OR of masks already numbered globally |
 | `coalesce_arrays(&[Vec<u8>])` | Elementwise OR of violation arrays |
 | `verify_coalescence(masks, indices, mono)` | Verify coalesced == monolithic |
 
@@ -143,21 +133,19 @@ Re-fractures when the dependency structure changes.
 cargo test
 ```
 
-All four dependency structures (independent, block diagonal, chain, fully connected) are verified with zero false negatives across coalescence.
+The tests cover the four structures above and compare block counts with a union-find on random graphs.
 
 ## Performance
 
-Pure Rust, zero dependencies. BFS connected-component detection on flat adjacency arrays.
-
-| System | Rust | Python (NumPy) | Speedup |
-|--------|------|----------------|:-------:|
-| 8 constraints | ~100 ns | ~10 µs | 100× |
-| 64 constraints | ~500 ns | ~50 µs | 100× |
-| 256 constraints | ~5 µs | ~500 µs | 100× |
+Pure Rust, zero dependencies. The graph is a dense matrix, so fracture takes time proportional to constraints × dimensions. Measure on your own system:
 
 ```bash
 cargo bench
 ```
+
+## Version history
+
+- **0.2.0** — see `CHANGELOG.md`; release dates: see crates.io.
 
 ## Where to Go Next
 

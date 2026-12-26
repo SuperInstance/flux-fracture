@@ -6,8 +6,12 @@ fn main() {
     println!("=== flux-fracture: Basic Example ===\n");
 
     // Build an identity graph: 8 constraints, each on its own dimension
-    let graph = DependencyGraph::identity(8);
-    println!("Graph: {} constraints × {} dimensions", graph.n_constraints, graph.n_dimensions);
+    let graph = DependencyGraph::identity(8).unwrap();
+    println!(
+        "Graph: {} constraints × {} dimensions",
+        graph.n_constraints(),
+        graph.n_dimensions()
+    );
 
     // Fracture into independent blocks
     let fracturer = Fracturer::new();
@@ -28,9 +32,9 @@ fn main() {
 
     // Try a denser graph
     println!("\n--- Block diagonal (2×4) ---");
-    let mut bd = DependencyGraph::identity(8);
-    bd.fill_block(0, 4, 0, 4);
-    bd.fill_block(4, 8, 4, 8);
+    let mut bd = DependencyGraph::identity(8).unwrap();
+    assert!(bd.fill_block(0, 4, 0, 4));
+    assert!(bd.fill_block(4, 8, 4, 8));
 
     let result2 = fracturer.fracture(&bd);
     println!("  Blocks: {}", result2.n_blocks);
