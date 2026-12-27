@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.2
+
+Documentation (behaviour unchanged; each point pinned in
+`tests/textbook_invariants.rs`):
+- `AdaptiveFracturer` recomputes the whole fracture on every update; the
+  README said it updates "only what moved".
+- `speedup_potential` is an upper bound, not a speed-up.
+- `n_blocks` includes one size-0 block per unused dimension.
+- The first `update` counts as a refracture.
+- README rewritten as a textbook chapter (partition and no-lost-violations
+  theorems, worked example, API failure modes); `#![warn(missing_docs)]`,
+  `#![forbid(unsafe_code)]`.
+
 ## 0.2.0
 
 Breaking:

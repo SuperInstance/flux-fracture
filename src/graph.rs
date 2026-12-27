@@ -30,7 +30,11 @@ pub struct DependencyGraph {
     adj: Vec<u8>,
     n_constraints: usize,
     n_dimensions: usize,
+    /// Display names, `"c0"`, `"c1"`, … by default. Not used by any
+    /// algorithm in this crate.
     pub constraint_names: Vec<String>,
+    /// Display names, `"d0"`, `"d1"`, … by default. Not used by any
+    /// algorithm in this crate.
     pub dimension_names: Vec<String>,
 }
 
@@ -64,7 +68,9 @@ impl DependencyGraph {
     /// Build from per-constraint dimension masks.
     ///
     /// `masks[i]` contains the dimension indices that constraint `i` involves.
-    /// Returns `None` if the graph would be larger than [`MAX_CELLS`].
+    /// The number of dimensions is one more than the largest index seen (0 if
+    /// none). Repeated indices are harmless. Returns `None` if the graph would
+    /// be larger than [`MAX_CELLS`].
     pub fn from_masks(masks: &[&[usize]]) -> Option<Self> {
         let n_c = masks.len();
         let n_d = match masks.iter().flat_map(|m| m.iter()).max() {
@@ -112,14 +118,16 @@ impl DependencyGraph {
         c < self.n_constraints && d < self.n_dimensions && self.adj[self.idx(c, d)] != 0
     }
 
-    /// Dimensions involved in constraint `c`.
+    /// Dimensions involved in constraint `c`, ascending; empty if `c` is out
+    /// of range. Cost `O(n_dimensions)`.
     pub fn constraint_dims(&self, c: usize) -> Vec<usize> {
         (0..self.n_dimensions)
             .filter(|&d| self.involves(c, d))
             .collect()
     }
 
-    /// Constraints involving dimension `d`.
+    /// Constraints involving dimension `d`, ascending; empty if `d` is out of
+    /// range. Cost `O(n_constraints)`.
     pub fn dim_constraints(&self, d: usize) -> Vec<usize> {
         (0..self.n_constraints)
             .filter(|&c| self.involves(c, d))
@@ -175,11 +183,15 @@ impl DependencyGraph {
     }
 }
 
-/// Statistics about the graph's connected-component structure.
+/// Statistics about the graph's connected-component structure (the same
+/// numbers as the matching [`FractureResult`] fields).
 #[derive(Clone, Debug)]
 pub struct GraphStats {
+    /// [`FractureResult::n_blocks`], including constraint-free blocks.
     pub n_blocks: usize,
+    /// [`FractureResult::largest_block_size`].
     pub largest_block: usize,
+    /// [`FractureResult::speedup_potential`].
     pub speedup_potential: f64,
 }
 
@@ -187,11 +199,17 @@ pub struct GraphStats {
 // Block — One independent block of the fractured system
 // ---------------------------------------------------------------------------
 
-/// One independent block of the fractured system.
+/// One independent block of the fractured system: a connected component of
+/// the constraint–dimension graph.
 #[derive(Clone, Debug)]
 pub struct Block {
+    /// Global constraint numbers in this block, ascending. Bit `k` of a
+    /// block-local mask means `constraint_indices[k]`.
     pub constraint_indices: Vec<usize>,
+    /// Global dimension numbers in this block, ascending.
     pub dimension_indices: Vec<usize>,
+    /// `constraint_indices.len()`; 0 for a block that is a single unused
+    /// dimension.
     pub size: usize,
 }
 
@@ -200,12 +218,25 @@ pub struct Block {
 // ---------------------------------------------------------------------------
 
 /// Result of fracturing a constraint system into independent blocks.
+///
+/// Block order: blocks containing constraints first, in order of their
+/// smallest constraint number; then one block per unused dimension, in
+/// dimension order.
 #[derive(Clone, Debug)]
 pub struct FractureResult {
+    /// The connected components.
     pub blocks: Vec<Block>,
+    /// A copy of the fractured graph.
     pub graph: DependencyGraph,
+    /// `blocks.len()`, **including** the size-0 blocks of dimensions that no
+    /// constraint uses.
     pub n_blocks: usize,
+    /// Constraints in the biggest block (0 if there are no constraints).
     pub largest_block_size: usize,
+    /// `n_constraints / largest_block_size` (1.0 when either is 0): an upper
+    /// bound on the speed-up from checking blocks in parallel, reached only
+    /// if every constraint costs the same, there is a worker per block, and
+    /// splitting/merging is free. Not a measurement.
     pub speedup_potential: f64,
 }
 
@@ -237,11 +268,18 @@ impl FractureResult {
 pub struct Fracturer;
 
 impl Fracturer {
+    /// The (stateless) fracturer.
     pub fn new() -> Self {
         Self
     }
 
     /// Find connected components via BFS on the bipartite graph.
+    ///
+    /// Every constraint lands in exactly one block, every dimension in
+    /// exactly one block, and no constraint in one block involves a
+    /// dimension of another. A constraint with no dimensions is a block of
+    /// its own (size 1, no dimensions). Cost `O(n_constraints ·
+    /// n_dimensions)` (dense adjacency scans). Never panics.
     pub fn fracture(&self, graph: &DependencyGraph) -> FractureResult {
         let mut visited_c = vec![false; graph.n_constraints];
         let mut visited_d = vec![false; graph.n_dimensions];
@@ -311,24 +349,41 @@ impl Fracturer {
 // AdaptiveFracturer — Dynamic re-fracturing on structure change
 // ---------------------------------------------------------------------------
 
-/// Change in fracture structure between two states.
+/// Summary of how the fracture changed between two updates. It says
+/// *whether* membership changed and by how much the counts moved; it does
+/// not list which blocks changed.
 #[derive(Clone, Debug)]
 pub struct FractureDelta {
+    /// `n_blocks` of the previous result (0 on the first update).
     pub blocks_before: usize,
+    /// `n_blocks` of the new result.
     pub blocks_after: usize,
+    /// `true` if any block's constraint or dimension list differs from the
+    /// previous result (block lists compared in order); always `true` on
+    /// the first update.
     pub structure_changed: bool,
+    /// New largest block size minus the old one (old = 0 on the first update).
     pub max_block_size_delta: isize,
+    /// New speed-up potential minus the old one (old = 0.0 on the first update).
     pub speedup_delta: f64,
 }
 
-/// Monitors constraint system structure and re-fractures when needed.
+/// Re-fractures on every update and reports a [`FractureDelta`] against the
+/// previous result.
+///
+/// Each [`update`](Self::update) runs a full [`Fracturer::fracture`]; there
+/// is no incremental algorithm. The value is the comparison: callers can
+/// keep their per-block work when `structure_changed` is `false`.
 pub struct AdaptiveFracturer {
     last_result: Option<FractureResult>,
     fracturer: Fracturer,
+    /// Number of updates whose `structure_changed` was `true`, **including
+    /// the first update**.
     pub refracture_count: usize,
 }
 
 impl AdaptiveFracturer {
+    /// A fracturer with no previous result.
     pub fn new() -> Self {
         Self {
             last_result: None,
@@ -337,7 +392,9 @@ impl AdaptiveFracturer {
         }
     }
 
-    /// Re-fracture with new graph, returning result and delta from last.
+    /// Fracture `graph` from scratch and return the result with its delta
+    /// from the previous result. Cost: one full fracture plus an
+    /// `O(n_constraints + n_dimensions)` comparison. Never panics.
     pub fn update(&mut self, graph: &DependencyGraph) -> (FractureResult, FractureDelta) {
         let new_result = self.fracturer.fracture(graph);
 
@@ -377,6 +434,7 @@ impl AdaptiveFracturer {
         (new_result, delta)
     }
 
+    /// The most recent result, or `None` before the first update.
     pub fn current(&self) -> Option<&FractureResult> {
         self.last_result.as_ref()
     }

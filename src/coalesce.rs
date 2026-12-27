@@ -1,4 +1,11 @@
-//! Coalescence verification — bitwise OR merge with zero false negatives.
+//! Coalescence: merging per-block violation masks back into one global mask.
+//!
+//! Theorem (no lost violations): if every block's mask is exactly the set of
+//! violated constraints of that block, then [`Coalescer::coalesce`] returns
+//! exactly the monolithic violation mask — because blocks partition the
+//! constraints and the index map is a bijection from block bits to global
+//! constraint numbers. The crate does not check constraints, so the theorem
+//! is only as good as the caller's per-block checks.
 
 #[cfg(not(feature = "std"))]
 use alloc::format;
@@ -17,6 +24,7 @@ use alloc::vec::Vec;
 pub struct Coalescer;
 
 impl Coalescer {
+    /// The (stateless) coalescer.
     pub fn new() -> Self {
         Self
     }

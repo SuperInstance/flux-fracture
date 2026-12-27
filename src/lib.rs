@@ -1,6 +1,10 @@
 //! # flux-fracture
 //!
-//! FRACTURE-COALESCE: Disjoint Linear Algebra for Constraint Systems.
+//! FRACTURE-COALESCE: split a constraint system into independent blocks
+//! (connected components of the bipartite constraint–dimension graph) and
+//! merge per-block violation masks. Despite the historical "disjoint linear
+//! algebra" tagline, no linear algebra is performed: the work is graph
+//! search plus bit mapping.
 //!
 //! Constraints that share no dimension can be checked separately. This crate
 //! finds those groups (connected components of the constraint–dimension graph)
@@ -15,8 +19,13 @@
 //! [dependencies]
 //! flux-fracture = { version = "0.2", default-features = false }
 //! ```
+//!
+//! The README is included below as the crate's textbook chapter; its
+//! examples run as doctests.
 
 #![cfg_attr(not(feature = "std"), no_std)]
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
