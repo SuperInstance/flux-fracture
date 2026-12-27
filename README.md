@@ -157,6 +157,20 @@ cargo bench
 | [plato-types](https://github.com/SuperInstance/plato-types) | Python | Tile lifecycle and Lamport clocks for fleet coordination |
 | [tensor-spline](https://github.com/SuperInstance/tensor-spline) | Python | SplineLinear compression for micro models |
 
+## Example
+
+See [`examples/basic.rs`](examples/basic.rs) for the smallest working use:
+
+```sh
+cargo run --example basic
+```
+
+## Links
+
+- API docs: https://docs.rs/flux-fracture
+- crates.io: https://crates.io/crates/flux-fracture
+- Sibling crate: [flux-ffi](https://crates.io/crates/flux-ffi)
+
 ## License
 
 MIT
